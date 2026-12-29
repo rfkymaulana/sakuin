@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #09090b;
+  --bg-card: #121216;
+  --bg-elevated: #18181e;
+  --bg-input: #09090b;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-hover: rgba(255, 255, 255, 0.16);
+  --border-divider: rgba(255, 255, 255, 0.05);
+  --text-primary: #ffffff;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --accent-primary: #c6ff3d;
+  --accent-primary-hover: #d4ff66;
+  --accent-primary-fg: #09090b;
+  --accent-primary-text: #c6ff3d;
+  --accent-secondary: #ff5c8a;
+  --accent-tertiary: #a78bfa;
+  --badge-income-bg: rgba(198, 255, 61, 0.12);
+  --badge-expense-bg: rgba(255, 92, 138, 0.12);
+  --badge-tertiary-bg: rgba(167, 139, 250, 0.14);
+}
+
+html.light {
+  --bg-canvas: #f4f4f5;
+  --bg-card: #ffffff;
+  --bg-elevated: #f8fafc;
+  --bg-input: #f4f4f5;
+  --border-subtle: rgba(9, 9, 11, 0.09);
+  --border-hover: rgba(9, 9, 11, 0.18);
+  --border-divider: rgba(9, 9, 11, 0.06);
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --accent-primary: #c6ff3d;
+  --accent-primary-hover: #bef226;
+  --accent-primary-fg: #09090b;
+  --accent-primary-text: #4d7c0f;
+  --accent-secondary: #e11d48;
+  --accent-tertiary: #7c3aed;
+  --badge-income-bg: rgba(101, 163, 13, 0.14);
+  --badge-expense-bg: rgba(225, 29, 72, 0.12);
+  --badge-tertiary-bg: rgba(124, 58, 237, 0.12);
+}
+
+@theme inline {
+  --font-sans: var(--font-plus-jakarta), system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-plus-jakarta), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.bento-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1.5rem;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.bento-card-interactive:hover {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-hover);
+}
+
+.sakuin-input {
+  background-color: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  color: var(--text-primary);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.sakuin-input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px rgba(198, 255, 61, 0.2);
+}
+
+.sakuin-btn-primary {
+  background-color: var(--accent-primary);
+  color: var(--accent-primary-fg);
+  border-radius: 0.75rem;
+  font-weight: 600;
+  transition: background-color 150ms ease, transform 100ms ease;
+}
+
+.sakuin-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+}
+
+.sakuin-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.sakuin-btn-secondary {
+  background-color: transparent;
+  border: 1px solid var(--border-hover);
+  color: var(--text-primary);
+  border-radius: 0.75rem;
+  font-weight: 500;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.sakuin-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-elevated);
+}

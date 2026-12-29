@@ -146,15 +146,14 @@ export function AppShell({ user, onQuickAdd, children }) {
               <LogOut size={16} strokeWidth={1.75} />
             </button>
 
-            {onQuickAdd && (
-              <button
-                type="button"
-                onClick={onQuickAdd}
+            {pathname !== "/catat" && (
+              <Link
+                href="/catat"
                 className="sakuin-btn-primary !rounded-full flex items-center gap-1.5 px-4 py-2 text-xs lg:text-sm"
               >
                 <Plus size={16} strokeWidth={2.2} />
                 <span>Catat</span>
-              </button>
+              </Link>
             )}
           </div>
         </div>

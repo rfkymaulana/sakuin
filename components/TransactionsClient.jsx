@@ -1,40 +1,51 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Search,
   Pencil,
   Trash2,
   ArrowLeftRight,
-  ChevronLeft,
-  ChevronRight,
-  RotateCcw,
+  ArrowDownLeft,
+  ArrowUpRight,
+  TrendingUp,
+  Calendar,
 } from "lucide-react";
 import { AppShell } from "./AppShell";
 import { TransactionModal } from "./TransactionModal";
 import { CategoryIcon } from "./CategoryIcon";
 import { useToast } from "./ToastProvider";
-import { formatRupiah, formatDateId } from "@/lib/format";
+import { formatRupiah, formatDateId, formatMonthYearId, getCurrentMonthYear } from "@/lib/format";
+
+function getGroupLabel(dateStr) {
+  const clean = String(dateStr || "").slice(0, 10);
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const yesterdayDate = new Date(now);
+  yesterdayDate.setDate(now.getDate() - 1);
+  const yesterday = yesterdayDate.toISOString().slice(0, 10);
+
+  if (clean === today) return "Hari Ini";
+  if (clean === yesterday) return "Kemarin";
+  return formatDateId(clean, "d MMM yyyy");
+}
 
 export function TransactionsClient({ user }) {
   const { showToast } = useToast();
   const [transactions, setTransactions] = useState([]);
   const [wallets, setWallets] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
   const [walletId, setWalletId] = useState("");
-  const [categoryId, setCategoryId] = useState("");
-  const [month, setMonth] = useState("");
-  const [page, setPage] = useState(1);
+  const [month, setMonth] = useState(getCurrentMonthYear());
+  const [quickRange, setQuickRange] = useState("month"); // month | 7days | all
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
-
   const [refreshKey, setRefreshKey] = useState(0);
 
   const loadTransactions = useCallback(() => {
@@ -68,20 +79,24 @@ export function TransactionsClient({ user }) {
     (async () => {
       try {
         const params = new URLSearchParams();
-        params.set("page", String(page));
-        params.set("limit", "15");
+        params.set("limit", "100");
         if (search.trim()) params.set("search", search.trim());
         if (type) params.set("type", type);
         if (walletId) params.set("walletId", walletId);
-        if (categoryId) params.set("categoryId", categoryId);
-        if (month) params.set("month", month);
+        if (quickRange === "month" && month) params.set("month", month);
 
         const res = await fetch(`/api/transactions?${params.toString()}`);
         if (!res.ok) throw new Error("Gagal memuat transaksi");
         const json = await res.json();
         if (active) {
-          setTransactions(json.transactions || []);
-          setPagination(json.pagination || { page: 1, totalPages: 1, total: 0 });
+          let rows = json.transactions || [];
+          if (quickRange === "7days") {
+            const cutoff = new Date();
+            cutoff.setDate(cutoff.getDate() - 7);
+            const cutoffStr = cutoff.toISOString().slice(0, 10);
+            rows = rows.filter((r) => String(r.transaction_date).slice(0, 10) >= cutoffStr);
+          }
+          setTransactions(rows);
         }
       } catch (err) {
         if (active) showToast(err.message || "Gagal memuat transaksi.", "error");
@@ -92,7 +107,7 @@ export function TransactionsClient({ user }) {
     return () => {
       active = false;
     };
-  }, [page, search, type, walletId, categoryId, month, refreshKey, showToast]);
+  }, [search, type, walletId, month, quickRange, refreshKey, showToast]);
 
   const handleDelete = async (id) => {
     if (!confirm("Hapus transaksi ini secara permanen?")) return;
@@ -109,272 +124,453 @@ export function TransactionsClient({ user }) {
     }
   };
 
-  const resetFilters = () => {
-    setSearch("");
-    setType("");
-    setWalletId("");
-    setCategoryId("");
-    setMonth("");
-    setPage(1);
-  };
+  // Hitung ringkasan bulan/filter aktif
+  const summary = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    let incomeCount = 0;
+    let expenseCount = 0;
+
+    for (const tx of transactions) {
+      if (tx.type === "income") {
+        income += Number(tx.amount || 0);
+        incomeCount += 1;
+      } else if (tx.type === "expense") {
+        expense += Number(tx.amount || 0);
+        expenseCount += 1;
+      }
+    }
+
+    const net = income - expense;
+    const surplusPct = income > 0 ? Math.round((net / income) * 1000) / 10 : 0;
+    return { income, expense, net, incomeCount, expenseCount, surplusPct };
+  }, [transactions]);
+
+  // Kelompokkan transaksi berdasarkan tanggal
+  const groupedTransactions = useMemo(() => {
+    const groups = [];
+    const map = new Map();
+    for (const tx of transactions) {
+      const key = String(tx.transaction_date || "").slice(0, 10);
+      if (!map.has(key)) {
+        const entry = { key, label: getGroupLabel(key), items: [] };
+        map.set(key, entry);
+        groups.push(entry);
+      }
+      map.get(key).items.push(tx);
+    }
+    return groups;
+  }, [transactions]);
 
   return (
     <AppShell
       user={user}
-      title="Riwayat Transaksi"
-      subtitle={`Total ${pagination.total} transaksi tercatat`}
       onQuickAdd={() => {
         setEditingTx(null);
         setModalOpen(true);
       }}
     >
-      {/* Filter Bar */}
-      <div className="bento-card p-4 lg:p-5 mb-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-          <div className="relative lg:col-span-2">
-            <Search
-              size={16}
-              strokeWidth={1.75}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2"
-              style={{ color: "var(--text-muted)" }}
-            />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
+      {/* Header Judul + Pemilih Periode */}
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+        <div>
+          <p className="text-xs font-medium mb-1" style={{ color: "var(--text-muted)" }}>
+            Arus Kas & Mutasi
+          </p>
+          <h1 className="font-display font-bold text-2xl sm:text-3xl tracking-tight">
+            Riwayat Transaksi
+          </h1>
+        </div>
+
+        <label
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium cursor-pointer"
+          style={{
+            backgroundColor: "var(--bg-card)",
+            border: "1px solid var(--border-subtle)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <Calendar size={14} strokeWidth={1.75} style={{ color: "var(--accent-primary-text)" }} />
+          <span>Periode:</span>
+          <input
+            type="month"
+            value={month}
+            onChange={(e) => {
+              setMonth(e.target.value);
+              setQuickRange("month");
+            }}
+            className="bg-transparent outline-none font-semibold cursor-pointer"
+            style={{ color: "var(--text-primary)" }}
+          />
+        </label>
+      </div>
+
+      {/* 3 Kartu Ringkasan */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 lg:gap-5 mb-5">
+        <div className="bento-card p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              Total Pemasukan {quickRange === "month" ? formatMonthYearId(month) : ""}
+            </span>
+            <span
+              className="w-7 h-7 rounded-full flex items-center justify-center"
+              style={{
+                backgroundColor: "var(--badge-income-bg)",
+                color: "var(--accent-primary-text)",
               }}
-              placeholder="Cari catatan, kategori, dompet..."
-              className="sakuin-input w-full pl-10 pr-3 py-2 text-sm"
-            />
-          </div>
-
-          <select
-            value={type}
-            onChange={(e) => {
-              setType(e.target.value);
-              setPage(1);
-            }}
-            className="sakuin-input px-3 py-2 text-sm"
-          >
-            <option value="">Semua Tipe</option>
-            <option value="expense">Pengeluaran</option>
-            <option value="income">Pemasukan</option>
-            <option value="transfer">Transfer</option>
-          </select>
-
-          <select
-            value={walletId}
-            onChange={(e) => {
-              setWalletId(e.target.value);
-              setPage(1);
-            }}
-            className="sakuin-input px-3 py-2 text-sm"
-          >
-            <option value="">Semua Dompet</option>
-            {wallets.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={categoryId}
-            onChange={(e) => {
-              setCategoryId(e.target.value);
-              setPage(1);
-            }}
-            className="sakuin-input px-3 py-2 text-sm"
-          >
-            <option value="">Semua Kategori</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.type === "income" ? "Masuk" : "Keluar"})
-              </option>
-            ))}
-          </select>
-
-          <div className="flex items-center gap-2">
-            <input
-              type="month"
-              value={month}
-              onChange={(e) => {
-                setMonth(e.target.value);
-                setPage(1);
-              }}
-              className="sakuin-input flex-1 px-3 py-2 text-sm"
-            />
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="sakuin-btn-secondary p-2"
-              title="Reset Filter"
-              aria-label="Reset Filter"
             >
-              <RotateCcw size={16} strokeWidth={1.75} />
-            </button>
+              <ArrowDownLeft size={14} strokeWidth={2} />
+            </span>
+          </div>
+          <div>
+            <p
+              className="font-display font-bold text-2xl lg:text-[28px] tabular-nums"
+              style={{ color: "var(--accent-primary-text)" }}
+            >
+              +{formatRupiah(summary.income)}
+            </p>
+            <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>
+              {summary.incomeCount} transaksi masuk
+            </p>
+          </div>
+        </div>
+
+        <div className="bento-card p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              Total Pengeluaran {quickRange === "month" ? formatMonthYearId(month) : ""}
+            </span>
+            <span
+              className="w-7 h-7 rounded-full flex items-center justify-center"
+              style={{
+                backgroundColor: "var(--badge-expense-bg)",
+                color: "var(--accent-secondary)",
+              }}
+            >
+              <ArrowUpRight size={14} strokeWidth={2} />
+            </span>
+          </div>
+          <div>
+            <p
+              className="font-display font-bold text-2xl lg:text-[28px] tabular-nums"
+              style={{ color: "var(--accent-secondary)" }}
+            >
+              -{formatRupiah(summary.expense)}
+            </p>
+            <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>
+              {summary.expenseCount} transaksi keluar
+            </p>
+          </div>
+        </div>
+
+        <div className="bento-card p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+              Selisih Bersih (Net Cashflow)
+            </span>
+            <span
+              className="w-7 h-7 rounded-full flex items-center justify-center"
+              style={{
+                backgroundColor: "var(--badge-tertiary-bg)",
+                color: "var(--accent-tertiary)",
+              }}
+            >
+              <TrendingUp size={14} strokeWidth={2} />
+            </span>
+          </div>
+          <div>
+            <p
+              className="font-display font-bold text-2xl lg:text-[28px] tabular-nums"
+              style={{ color: summary.net >= 0 ? "var(--accent-tertiary)" : "var(--accent-secondary)" }}
+            >
+              {summary.net >= 0 ? `+${formatRupiah(summary.net)}` : formatRupiah(summary.net)}
+            </p>
+            <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>
+              {summary.income > 0
+                ? `${summary.net >= 0 ? "Surplus" : "Defisit"} ${Math.abs(summary.surplusPct)}% dari pemasukan`
+                : "Belum ada pemasukan tercatat"}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* Daftar Transaksi */}
-      <div className="bento-card p-4 lg:p-6">
-        {loading ? (
-          <div className="space-y-3 py-4">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div
-                key={i}
-                className="h-14 rounded-xl animate-pulse"
-                style={{ backgroundColor: "var(--bg-elevated)" }}
-              />
+      {/* Filter Pill Bar */}
+      <div className="bento-card p-4 lg:p-5 mb-5 space-y-3.5">
+        <div className="relative">
+          <Search
+            size={16}
+            strokeWidth={1.75}
+            className="absolute left-4 top-1/2 -translate-y-1/2"
+            style={{ color: "var(--text-muted)" }}
+          />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari transaksi, merchant, atau catatan..."
+            className="sakuin-input w-full pl-11 pr-4 py-2.5 text-sm"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs">
+          {/* Filter Tipe */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span style={{ color: "var(--text-muted)" }}>Tipe:</span>
+            {[
+              { id: "", label: "Semua" },
+              { id: "income", label: "Masuk" },
+              { id: "expense", label: "Keluar" },
+              { id: "transfer", label: "Transfer" },
+            ].map((item) => (
+              <button
+                key={item.id || "all"}
+                type="button"
+                onClick={() => setType(item.id)}
+                className="px-3 py-1 rounded-full font-medium transition-colors"
+                style={
+                  type === item.id
+                    ? {
+                        backgroundColor: "var(--accent-primary)",
+                        color: "var(--accent-primary-fg)",
+                        fontWeight: 600,
+                      }
+                    : {
+                        backgroundColor: "var(--bg-input)",
+                        color: "var(--text-secondary)",
+                        border: "1px solid var(--border-subtle)",
+                      }
+                }
+              >
+                {item.label}
+              </button>
             ))}
           </div>
-        ) : transactions.length === 0 ? (
-          <div className="py-14 text-center">
-            <p className="text-base font-semibold mb-1">Tidak ada transaksi ditemukan</p>
-            <p className="text-sm mb-4" style={{ color: "var(--text-muted)" }}>
-              Ubah filter pencarian atau catat transaksi baru.
-            </p>
+
+          {/* Filter Dompet */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span style={{ color: "var(--text-muted)" }}>Dompet:</span>
             <button
               type="button"
-              onClick={() => {
-                setEditingTx(null);
-                setModalOpen(true);
-              }}
-              className="sakuin-btn-primary px-4 py-2 text-sm"
+              onClick={() => setWalletId("")}
+              className="px-3 py-1 rounded-full font-medium transition-colors"
+              style={
+                walletId === ""
+                  ? {
+                      backgroundColor: "var(--bg-elevated)",
+                      color: "var(--text-primary)",
+                      border: "1px solid var(--border-hover)",
+                    }
+                  : {
+                      backgroundColor: "var(--bg-input)",
+                      color: "var(--text-secondary)",
+                      border: "1px solid var(--border-subtle)",
+                    }
+              }
             >
-              Catat Transaksi
+              Semua Dompet
             </button>
-          </div>
-        ) : (
-          <div className="divide-y" style={{ borderColor: "var(--border-divider)" }}>
-            {transactions.map((tx) => {
-              const isIncome = tx.type === "income";
-              const isTransfer = tx.type === "transfer";
-              return (
-                <div
-                  key={tx.id}
-                  className="py-3.5 flex items-center justify-between gap-3"
-                  style={{ borderColor: "var(--border-divider)" }}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: isTransfer
-                          ? "var(--badge-tertiary-bg)"
-                          : isIncome
-                          ? "var(--badge-income-bg)"
-                          : "var(--badge-expense-bg)",
-                        color: isTransfer
-                          ? "var(--accent-tertiary)"
-                          : isIncome
-                          ? "var(--accent-primary-text)"
-                          : tx.category_color || "var(--accent-secondary)",
-                      }}
-                    >
-                      {isTransfer ? (
-                        <ArrowLeftRight size={17} strokeWidth={1.75} />
-                      ) : (
-                        <CategoryIcon name={tx.category_icon} size={17} />
-                      )}
-                    </div>
-
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold truncate">
-                        {isTransfer
-                          ? `Transfer: ${tx.wallet_name} → ${tx.to_wallet_name}`
-                          : tx.note || tx.category_name || "Transaksi"}
-                      </p>
-                      <p className="text-xs truncate" style={{ color: "var(--text-muted)" }}>
-                        {formatDateId(tx.transaction_date)} • {tx.wallet_name}
-                        {!isTransfer && tx.category_name ? ` • ${tx.category_name}` : ""}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span
-                      className="font-display font-semibold text-sm sm:text-base tabular-nums"
-                      style={{
-                        color: isTransfer
-                          ? "var(--accent-tertiary)"
-                          : isIncome
-                          ? "var(--accent-primary-text)"
-                          : "var(--text-primary)",
-                      }}
-                    >
-                      {isTransfer
-                        ? formatRupiah(tx.amount)
-                        : formatRupiah(isIncome ? tx.amount : -tx.amount, { showPlus: isIncome })}
-                    </span>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingTx(tx);
-                          setModalOpen(true);
-                        }}
-                        className="p-1.5 rounded-lg opacity-70 hover:opacity-100"
-                        title="Edit"
-                        aria-label="Edit transaksi"
-                      >
-                        <Pencil size={15} strokeWidth={1.75} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(tx.id)}
-                        disabled={deletingId === tx.id}
-                        className="p-1.5 rounded-lg opacity-70 hover:opacity-100 disabled:opacity-40"
-                        style={{ color: "var(--accent-secondary)" }}
-                        title="Hapus"
-                        aria-label="Hapus transaksi"
-                      >
-                        <Trash2 size={15} strokeWidth={1.75} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Pagination */}
-        {pagination.totalPages > 1 && (
-          <div
-            className="flex items-center justify-between pt-4 mt-4"
-            style={{ borderTop: "1px solid var(--border-divider)" }}
-          >
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              Halaman {pagination.page} dari {pagination.totalPages}
-            </p>
-            <div className="flex items-center gap-2">
+            {wallets.map((w) => (
               <button
+                key={w.id}
                 type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="sakuin-btn-secondary p-2 disabled:opacity-40"
-                aria-label="Sebelumnya"
+                onClick={() => setWalletId(String(w.id))}
+                className="px-3 py-1 rounded-full font-medium transition-colors"
+                style={
+                  String(walletId) === String(w.id)
+                    ? {
+                        backgroundColor: "var(--bg-elevated)",
+                        color: "var(--accent-primary-text)",
+                        border: "1px solid var(--border-hover)",
+                      }
+                    : {
+                        backgroundColor: "var(--bg-input)",
+                        color: "var(--text-secondary)",
+                        border: "1px solid var(--border-subtle)",
+                      }
+                }
               >
-                <ChevronLeft size={16} strokeWidth={1.75} />
+                {w.name}
               </button>
-              <button
-                type="button"
-                disabled={page >= pagination.totalPages}
-                onClick={() => setPage((p) => p + 1)}
-                className="sakuin-btn-secondary p-2 disabled:opacity-40"
-                aria-label="Berikutnya"
-              >
-                <ChevronRight size={16} strokeWidth={1.75} />
-              </button>
-            </div>
+            ))}
           </div>
-        )}
+
+          {/* Filter Rentang Cepat */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: "month", label: "Bulan Ini" },
+              { id: "7days", label: "7 Hari Terakhir" },
+              { id: "all", label: "Semua Waktu" },
+            ].map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => setQuickRange(r.id)}
+                className="px-3 py-1 rounded-full font-medium transition-colors"
+                style={
+                  quickRange === r.id
+                    ? {
+                        backgroundColor: "var(--bg-elevated)",
+                        color: "var(--text-primary)",
+                        border: "1px solid var(--border-hover)",
+                      }
+                    : {
+                        backgroundColor: "var(--bg-input)",
+                        color: "var(--text-secondary)",
+                        border: "1px solid var(--border-subtle)",
+                      }
+                }
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
+
+      {/* Daftar Transaksi Dikelompokkan per Tanggal */}
+      {loading ? (
+        <div className="space-y-4">
+          {[1, 2].map((i) => (
+            <div key={i} className="bento-card p-6 h-40 animate-pulse" />
+          ))}
+        </div>
+      ) : groupedTransactions.length === 0 ? (
+        <div className="bento-card p-14 text-center">
+          <p className="text-base font-semibold mb-1">Tidak ada transaksi ditemukan</p>
+          <p className="text-sm mb-4" style={{ color: "var(--text-muted)" }}>
+            Ubah filter pencarian atau catat transaksi baru.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingTx(null);
+              setModalOpen(true);
+            }}
+            className="sakuin-btn-primary px-4 py-2 text-sm"
+          >
+            Catat Transaksi
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {groupedTransactions.map((group) => (
+            <div key={group.key} className="bento-card p-4 lg:p-6">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>
+                  {group.label}
+                </h2>
+                <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  {group.items.length} transaksi
+                </span>
+              </div>
+
+              <div className="divide-y" style={{ borderColor: "var(--border-divider)" }}>
+                {group.items.map((tx) => {
+                  const isIncome = tx.type === "income";
+                  const isTransfer = tx.type === "transfer";
+                  return (
+                    <div
+                      key={tx.id}
+                      className="py-3.5 flex items-center justify-between gap-3"
+                      style={{ borderColor: "var(--border-divider)" }}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div
+                          className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+                          style={{
+                            backgroundColor: isTransfer
+                              ? "var(--badge-tertiary-bg)"
+                              : isIncome
+                              ? "var(--badge-income-bg)"
+                              : "var(--badge-expense-bg)",
+                            color: isTransfer
+                              ? "var(--accent-tertiary)"
+                              : isIncome
+                              ? "var(--accent-primary-text)"
+                              : tx.category_color || "var(--accent-secondary)",
+                          }}
+                        >
+                          {isTransfer ? (
+                            <ArrowLeftRight size={17} strokeWidth={1.75} />
+                          ) : (
+                            <CategoryIcon name={tx.category_icon} size={17} />
+                          )}
+                        </div>
+
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold truncate">
+                            {isTransfer
+                              ? `Transfer: ${tx.wallet_name} → ${tx.to_wallet_name}`
+                              : tx.note || tx.category_name || "Transaksi"}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>
+                            <span>{isTransfer ? "Transfer" : tx.category_name || "Umum"}</span>
+                            <span>•</span>
+                            <span
+                              className="px-2 py-0.5 rounded-md text-[11px] font-medium"
+                              style={{
+                                backgroundColor: "var(--bg-input)",
+                                border: "1px solid var(--border-subtle)",
+                                color: "var(--text-secondary)",
+                              }}
+                            >
+                              {tx.wallet_name}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span
+                          className="font-display font-semibold text-sm sm:text-base tabular-nums"
+                          style={{
+                            color: isTransfer
+                              ? "var(--accent-tertiary)"
+                              : isIncome
+                              ? "var(--accent-primary-text)"
+                              : "var(--accent-secondary)",
+                          }}
+                        >
+                          {isTransfer
+                            ? formatRupiah(tx.amount)
+                            : isIncome
+                            ? `+${formatRupiah(tx.amount)}`
+                            : `-${formatRupiah(tx.amount)}`}
+                        </span>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingTx(tx);
+                              setModalOpen(true);
+                            }}
+                            className="p-1.5 rounded-lg opacity-60 hover:opacity-100"
+                            title="Edit"
+                            aria-label="Edit transaksi"
+                          >
+                            <Pencil size={14} strokeWidth={1.75} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(tx.id)}
+                            disabled={deletingId === tx.id}
+                            className="p-1.5 rounded-lg opacity-60 hover:opacity-100 disabled:opacity-40"
+                            style={{ color: "var(--accent-secondary)" }}
+                            title="Hapus"
+                            aria-label="Hapus transaksi"
+                          >
+                            <Trash2 size={14} strokeWidth={1.75} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <TransactionModal
         isOpen={modalOpen}

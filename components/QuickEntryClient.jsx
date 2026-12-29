@@ -324,7 +324,7 @@ export function QuickEntryClient({ user }) {
             <span className="block text-xs font-medium mb-2" style={{ color: "var(--text-secondary)" }}>
               {type === "transfer" ? "Dari Dompet" : "Dompet / E-Wallet"}
             </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
               {wallets.map((w) => {
                 const selected = String(walletId) === String(w.id);
                 return (

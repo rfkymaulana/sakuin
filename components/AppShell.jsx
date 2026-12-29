@@ -168,18 +168,40 @@ export function AppShell({ user, onQuickAdd, children }) {
       <nav
         className="md:hidden fixed bottom-0 inset-x-0 z-30 backdrop-blur-md px-2 py-1.5 flex items-center justify-around"
         style={{
-          backgroundColor: "color-mix(in srgb, var(--bg-card) 92%, transparent)",
+          backgroundColor: "color-mix(in srgb, var(--bg-card) 94%, transparent)",
           borderTop: "1px solid var(--border-subtle)",
         }}
       >
-        {[...TOP_NAV_ITEMS, { href: "/pengaturan", label: "Data", icon: Settings }].map((item) => {
+        {[
+          TOP_NAV_ITEMS[0],
+          TOP_NAV_ITEMS[1],
+          { href: "/catat", label: "Catat", icon: Plus, isCta: true },
+          TOP_NAV_ITEMS[2],
+          TOP_NAV_ITEMS[3],
+        ].map((item) => {
           const Icon = item.icon;
           const active = pathname === item.href;
+          if (item.isCta) {
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="flex items-center justify-center w-11 h-11 -mt-4 rounded-full shadow-lg"
+                style={{
+                  backgroundColor: "var(--accent-primary)",
+                  color: "var(--accent-primary-fg)",
+                }}
+                aria-label="Catat Transaksi"
+              >
+                <Icon size={20} strokeWidth={2.3} />
+              </Link>
+            );
+          }
           return (
             <Link
               key={item.href}
               href={item.href}
-              className="flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-medium transition-colors"
+              className="flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-medium transition-colors"
               style={{
                 color: active ? "var(--accent-primary-text)" : "var(--text-muted)",
               }}
